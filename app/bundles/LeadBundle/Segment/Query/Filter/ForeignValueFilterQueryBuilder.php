@@ -23,6 +23,13 @@ final class ForeignValueFilterQueryBuilder extends BaseFilterQueryBuilder
         $batchLimiters    = $filter->getBatchLimiters();
         $filterParameters = $filter->getParameterValue();
 
+        // An empty value list cannot form valid SQL, so the filter matches nobody whatever the operator.
+        if ([] === $filterParameters && in_array($filterOperator, ['in', 'notIn', OperatorOptions::INCLUDING_ALL, OperatorOptions::EXCLUDING_ALL], true)) {
+            $queryBuilder->addLogic('1 = 0', $filter->getGlue());
+
+            return $queryBuilder;
+        }
+
         // allow use of `contact_id` column instead of deprecated `lead_id`
         $foreignContactColumn = $filter->getForeignContactColumn();
 

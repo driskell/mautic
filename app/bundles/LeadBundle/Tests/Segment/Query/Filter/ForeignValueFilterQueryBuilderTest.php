@@ -12,6 +12,7 @@ use Mautic\LeadBundle\Segment\ContactSegmentFilter;
 use Mautic\LeadBundle\Segment\ContactSegmentFilterCrate;
 use Mautic\LeadBundle\Segment\ContactSegmentFilterOperator;
 use Mautic\LeadBundle\Segment\Decorator\CustomMappedDecorator;
+use Mautic\LeadBundle\Segment\OperatorOptions;
 use Mautic\LeadBundle\Segment\Query\Filter\ForeignValueFilterQueryBuilder;
 use Mautic\LeadBundle\Segment\Query\QueryBuilder;
 use Mautic\LeadBundle\Segment\RandomParameterName;
@@ -104,6 +105,34 @@ final class ForeignValueFilterQueryBuilderTest extends TestCase
     {
         yield ['in', [1, 2], 'SELECT 1 FROM __PREFIX__leads l WHERE l.id IN (SELECT par2.lead_id FROM __PREFIX__lead_categories par2 WHERE par2.category_id IN (1, 2))'];
         yield ['notIn', [1, 2], 'SELECT 1 FROM __PREFIX__leads l WHERE NOT EXISTS(SELECT NULL FROM __PREFIX__lead_categories par2 WHERE (par2.lead_id = l.id) AND (par2.category_id IN (1, 2)))'];
+        yield 'in with no values matches nobody' => ['in', [], 'SELECT 1 FROM __PREFIX__leads l WHERE 1 = 0'];
+        yield 'notIn with no values matches nobody' => ['notIn', [], 'SELECT 1 FROM __PREFIX__leads l WHERE 1 = 0'];
+        yield 'including all with no values matches nobody' => [OperatorOptions::INCLUDING_ALL, [], 'SELECT 1 FROM __PREFIX__leads l WHERE 1 = 0'];
+        yield 'excluding all with no values matches nobody' => [OperatorOptions::EXCLUDING_ALL, [], 'SELECT 1 FROM __PREFIX__leads l WHERE 1 = 0'];
+    }
+
+    public function testFilterWithNoValuesKeepsOtherConditionsWhenOrGlued(): void
+    {
+        $queryBuilder = new QueryBuilder($this->connectionMock);
+        $queryBuilder->select('1');
+        $queryBuilder->from(MAUTIC_TABLE_PREFIX.'leads', 'l');
+
+        foreach ([[2], []] as $segmentIds) {
+            $this->queryBuilder->applyQuery($queryBuilder, $this->getContactSegmentFilter([
+                'glue'       => 'or',
+                'field'      => 'leadlist',
+                'object'     => 'lead',
+                'type'       => 'leadlist',
+                'operator'   => 'notIn',
+                'properties' => ['filter' => $segmentIds],
+            ]));
+        }
+        $queryBuilder->applyStackLogic();
+
+        $this->assertSame(
+            'SELECT 1 FROM '.MAUTIC_TABLE_PREFIX.'leads l WHERE (NOT EXISTS(SELECT NULL FROM '.MAUTIC_TABLE_PREFIX.'lead_lists_leads par1 WHERE (par1.manually_removed = 0) AND (par1.lead_id = l.id) AND (par1.leadlist_id IN (2)))) OR (1 = 0)',
+            $queryBuilder->getDebugOutput()
+        );
     }
 
     /**
